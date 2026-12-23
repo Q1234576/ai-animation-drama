@@ -16,7 +16,8 @@ from pathlib import Path
 WORK = Path("work")
 WORK.mkdir(exist_ok=True)
 FAL_KEY = os.environ.get("FAL_KEY", "")
-VIDEO_MODEL = os.environ.get("VIDEO_MODEL", "fal-ai/kling-video/v2.5-turbo/pro/text-to-video")
+COMPOSIO_API_KEY = os.environ.get("COMPOSIO_API_KEY", "")
+VIDEO_MODEL = os.environ.get("VIDEO_MODEL", "fal-ai/kling-video/v3/standard/text-to-video")
 MUSIC_MODEL = os.environ.get("MUSIC_MODEL", "fal-ai/lyria2")
 
 
@@ -53,6 +54,42 @@ def fal_call(model, payload):
     req = urllib.request.Request(response_url, headers={"Authorization": f"Key {FAL_KEY}"})
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)
+
+
+def composio_execute(tool, arguments):
+    req = urllib.request.Request(
+        f"https://backend.composio.dev/api/v3.1/tools/execute/{tool}",
+        data=json.dumps({"connected_account_id": "instant_account", "arguments": arguments, "user_id": "default"}).encode(),
+        headers={"x-api-key": COMPOSIO_API_KEY, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.load(r)
+
+
+def composio_call(model, payload):
+    """用 Composio Instant 免费额度调用 fal 模型。"""
+    submit = composio_execute("FAL_AI_SUBMIT_ASYNC_JOB", {"model_id": model, "input": payload})
+    data = submit.get("data") or {}
+    request_id = data.get("request_id")
+    if not request_id:
+        sys.exit(f"Composio 提交失败: {submit}")
+    while True:
+        result = composio_execute("FAL_AI_GET_QUEUE_REQUEST_RESULT", {"request_id": request_id})
+        data = result.get("data") or {}
+        state = data.get("status")
+        print(model, state, flush=True)
+        if state == "COMPLETED":
+            return data.get("result") or data
+        if state == "FAILED":
+            sys.exit(f"Composio 任务失败: {result}")
+        time.sleep(10)
+
+
+def generate(model, payload):
+    if COMPOSIO_API_KEY:
+        return composio_call(model, payload)
+    return fal_call(model, payload)
 
 
 def find_url(obj, suffixes):
@@ -98,7 +135,7 @@ def main():
     # 1) 生成动画：每句话一个镜头
     clips = []
     for i, scene in enumerate(scenes):
-        result = fal_call(VIDEO_MODEL, {
+        result = generate(VIDEO_MODEL, {
             "prompt": f"{scene}。风格：{style}。无文字，无水印。",
             "duration": "5",
             "aspect_ratio": aspect,
@@ -111,13 +148,16 @@ def main():
         download(url, clip)
         clips.append(clip)
 
-    # 2) 配乐
+    # 2) 配乐（Composio Instant 不支持配乐模型时跳过，只用旁白）
     music = WORK / "music.mp3"
-    result = fal_call(MUSIC_MODEL, {"prompt": music_prompt})
-    url = find_url(result, (".mp3", ".wav", ".m4a", ".ogg"))
-    if not url:
-        sys.exit(f"配乐没拿到音频地址: {result}")
-    download(url, music)
+    if COMPOSIO_API_KEY:
+        run(["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "60", str(music)])
+    else:
+        result = fal_call(MUSIC_MODEL, {"prompt": music_prompt})
+        url = find_url(result, (".mp3", ".wav", ".m4a", ".ogg"))
+        if not url:
+            sys.exit(f"配乐没拿到音频地址: {result}")
+        download(url, music)
 
     # 3) 旁白 + 字幕（edge-tts，免费）
     narration = WORK / "narration.mp3"
