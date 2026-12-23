@@ -1,0 +1,61 @@
+name: Make complete video from text
+
+on:
+  workflow_dispatch:
+    inputs:
+      story:
+        description: "几句话的故事/文案，每句自动变成一个镜头"
+        required: true
+        type: string
+        default: "一只金色小鹿在墨绿刺绣上奔跑。刺绣的花朵一朵朵亮起来。小鹿回头看向镜头，脚下泛起金色光环。"
+      style:
+        description: "画面风格"
+        required: false
+        type: string
+        default: "国风刺绣动画，电影感，画面精美"
+      music_prompt:
+        description: "配乐描述（英文效果更好）"
+        required: false
+        type: string
+        default: "gentle Chinese guzheng and dizi instrumental, no vocals"
+      aspect:
+        description: "画幅"
+        required: false
+        type: choice
+        options:
+          - "16:9"
+          - "9:16"
+        default: "16:9"
+
+permissions:
+  contents: read
+
+jobs:
+  make-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg and fonts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-noto-cjk
+
+      - name: Install edge-tts
+        run: pip install edge-tts
+
+      - name: Generate animation, music, narration, subtitles and edit
+        env:
+          FAL_KEY: ${{ secrets.FAL_KEY }}
+          STORY: ${{ inputs.story }}
+          STYLE: ${{ inputs.style }}
+          MUSIC_PROMPT: ${{ inputs.music_prompt }}
+          ASPECT: ${{ inputs.aspect }}
+        run: python3 scripts/make_video.py
+
+      - name: Upload final video
+        uses: actions/upload-artifact@v4
+        with:
+          name: final-video
+          path: final.mp4
