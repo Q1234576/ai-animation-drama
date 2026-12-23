@@ -1,0 +1,39 @@
+name: Upscale video to 2560x1440
+
+on:
+  workflow_dispatch:
+    inputs:
+      video_url:
+        description: "Direct URL of the source MP4"
+        required: true
+        type: string
+        default: "https://muse.ai/files/1575757268947983/1188955383665631/phrc0qhfjw09ziabq8d59sr0/media-generation-golden-deer-take2-measured-0-d804b579-9b7c-4719-bca1-e1908e23500d.mp4"
+
+permissions:
+  contents: read
+
+jobs:
+  upscale:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+
+      - name: Download source video
+        env:
+          VIDEO_URL: ${{ inputs.video_url }}
+        run: curl -L --fail "$VIDEO_URL" -o source.mp4
+
+      - name: Upscale to 2560x1440
+        run: |
+          ffmpeg -y -i source.mp4 \
+            -vf "scale=2560:1440:flags=lanczos" \
+            -c:v libx264 -preset medium -crf 18 \
+            -c:a copy \
+            output-2560x1440.mp4
+
+      - name: Upload result
+        uses: actions/upload-artifact@v4
+        with:
+          name: video-2560x1440
+          path: output-2560x1440.mp4
