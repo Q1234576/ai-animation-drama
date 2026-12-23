@@ -48,6 +48,7 @@ jobs:
       - name: Generate animation, music, narration, subtitles and edit
         env:
           FAL_KEY: ${{ secrets.FAL_KEY }}
+          COMPOSIO_API_KEY: ${{ secrets.COMPOSIO_API_KEY }}
           STORY: ${{ inputs.story }}
           STYLE: ${{ inputs.style }}
           MUSIC_PROMPT: ${{ inputs.music_prompt }}
